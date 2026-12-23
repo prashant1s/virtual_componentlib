@@ -10,27 +10,24 @@ import { SiValorant } from "react-icons/si";
 import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import LiveComponentPreview from "../components/LiveComponentPreview";
-import * as BuiltInComponents from "../../../virtual-ui-lib/src/index.js";
+import * as BuiltInComponents from "virtual-ui-lib";
 
-const builtInComponentSources = import.meta.glob(
-  "../../../virtual-ui-lib/src/components/**/*.jsx",
-  { eager: true, query: "?raw", import: "default" }
-);
+const builtInComponentNames = [
+  "Loader", "NotificationToast", "AvatarCard", "PricingCard", "Navbar",
+  "Footer", "Sidebar", "Charts", "ImageCard", "ImageSlider",
+  "BackgoundImageSlider", "PageLoader", "OTPInput", "InvoiceCard", "FileUpload",
+  "ColorPicker", "RatingStars", "StatCard", "ProgressBar", "EcommerceCard",
+  "AnimatedForm", "ReviewCard", "Card", "Button", "AnimatedButton",
+];
 
-const builtInComponents = Object.entries(BuiltInComponents).map(([name, Component]) => {
-  const source = Object.entries(builtInComponentSources).find(([path]) =>
-    path.endsWith(`/${name}/${name}.jsx`)
-  )?.[1] ?? "";
-
-  return {
-    _id: `builtin-${name}`,
-    name,
-    code: source,
-    props: [],
-    visibility: "public",
-    BuiltInComponent: Component,
-  };
-});
+const builtInComponents = builtInComponentNames.map((name) => ({
+  _id: `builtin-${name}`,
+  name,
+  code: `import { ${name} } from "virtual-ui-lib";`,
+  props: [],
+  visibility: "public",
+  BuiltInComponent: BuiltInComponents[name],
+}));
 
 // ── Copy button ──
 function CopyBtn({ text }) {
