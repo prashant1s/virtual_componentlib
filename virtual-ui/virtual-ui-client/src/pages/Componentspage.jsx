@@ -10,6 +10,27 @@ import { SiValorant } from "react-icons/si";
 import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import LiveComponentPreview from "../components/LiveComponentPreview";
+import * as BuiltInComponents from "../../../virtual-ui-lib/src/index.js";
+
+const builtInComponentSources = import.meta.glob(
+  "../../../virtual-ui-lib/src/components/**/*.jsx",
+  { eager: true, query: "?raw", import: "default" }
+);
+
+const builtInComponents = Object.entries(BuiltInComponents).map(([name, Component]) => {
+  const source = Object.entries(builtInComponentSources).find(([path]) =>
+    path.endsWith(`/${name}/${name}.jsx`)
+  )?.[1] ?? "";
+
+  return {
+    _id: `builtin-${name}`,
+    name,
+    code: source,
+    props: [],
+    visibility: "public",
+    BuiltInComponent: Component,
+  };
+});
 
 // ── Copy button ──
 function CopyBtn({ text }) {
@@ -51,7 +72,6 @@ function CodeBlock({ code, lang = "jsx" }) {
 
 // ── Empty / Guide state ──
 function GuidePanel() {
-  const {userData} = useSelector((state)=>state.user)
   return (
     <div className="flex flex-col items-center justify-center h-full px-6 sm:px-8 text-center py-10 sm:py-16">
       <motion.div
@@ -64,26 +84,12 @@ function GuidePanel() {
           <TbPackage size={24} className="text-[#3be8ff]/60" />
         </div>
 
-       {userData ? (
-  <>
-    <h2 className="text-base sm:text-lg font-bold mb-2 text-white/80">
-      Select a component
-    </h2>
-    <p className="text-white/35 text-xs sm:text-sm mb-8 sm:mb-10 max-w-sm mx-auto leading-relaxed">
-      Click any component from the sidebar to see its preview, code, and usage guide.
-    </p>
-  </>
-) : (
-  <>
-    
-    <h2 className="text-base sm:text-lg font-bold mb-2 text-white/80">
-      Sign in to explore components
-    </h2>
-    <p className="text-white/35 text-xs sm:text-sm mb-8 sm:mb-10 max-w-sm mx-auto leading-relaxed">
-      Sign in first to browse prebuilt components, live previews, and usage guides.
-    </p>
-  </>
-)}
+        <h2 className="text-base sm:text-lg font-bold mb-2 text-white/80">
+          Select a component
+        </h2>
+        <p className="text-white/35 text-xs sm:text-sm mb-8 sm:mb-10 max-w-sm mx-auto leading-relaxed">
+          Choose a component from the sidebar to see its preview, code, and usage guide.
+        </p>
 
         <div className="w-full max-w-md mx-auto text-left space-y-4 mb-8">
           <p className="text-[10px] font-bold tracking-[3px] uppercase text-[#3be8ff]/50 mb-4">
@@ -126,6 +132,7 @@ function GuidePanel() {
 // ── Detail panel ──
 function DetailPanel({ component, onBack }) {
   const [activeTab, setActiveTab] = useState("preview");
+  const BuiltInComponent = component.BuiltInComponent;
 
   const importCode = `import { ${component.name} } from "virtual-ui-lib";`;
   const usageCode = `import { ${component.name} } from "virtual-ui-lib";\n\nexport default function App() {\n  return (\n    <div>\n      <${component.name}${
@@ -194,7 +201,13 @@ function DetailPanel({ component, onBack }) {
         <AnimatePresence mode="wait">
           {activeTab === "preview" && (
             <motion.div key="preview" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              <LiveComponentPreview code={component.code} />
+              {BuiltInComponent ? (
+                <div className="min-h-[300px] rounded-xl border border-white/[0.08] bg-[#020617] p-5 flex items-center justify-center overflow-auto">
+                  <BuiltInComponent />
+                </div>
+              ) : (
+                <LiveComponentPreview code={component.code} />
+              )}
             </motion.div>
           )}
 
@@ -344,8 +357,9 @@ export default function ComponentsPage() {
     return () => { document.body.style.overflow = ""; };
   }, [drawerOpen]);
 
-  const publicComponents = (allcomponents || [])
-    .filter((c) => c.visibility === "public")
+  const builtInNames = new Set(builtInComponents.map((component) => component.name));
+  const publicComponents = [...builtInComponents, ...(allcomponents || [])
+    .filter((c) => c.visibility === "public" && !builtInNames.has(c.name))]
     .filter((c) => c.name?.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => a.name?.localeCompare(b.name));
 
