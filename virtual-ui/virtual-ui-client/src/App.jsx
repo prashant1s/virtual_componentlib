@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import axios from 'axios';
 import { useDispatch, useSelector } from 'react-redux';
 
@@ -16,7 +16,18 @@ import {
   setUserData
 } from './redux/userSlice';
 
-export const ServerUrl = "http://localhost:8000";
+export const ServerUrl = (
+  import.meta.env.VITE_API_URL || "http://localhost:8000"
+).replace(/\/$/, "");
+
+function ProtectedRoute({ user, authChecked, adminOnly = false, children }) {
+  if (!authChecked) {
+    return <div className="min-h-screen bg-[#050511]" />;
+  }
+  if (!user) return <Navigate to="/" replace />;
+  if (adminOnly && user.role !== "admin") return <Navigate to="/" replace />;
+  return children;
+}
 
 function App() {
   const dispatch = useDispatch();
@@ -33,7 +44,7 @@ function App() {
           { withCredentials: true }
         );
         dispatch(setUserData(res.data));
-      } catch (error) {
+      } catch {
         dispatch(setUserData(null)); // guest user
       } finally {
         setAuthChecked(true);
@@ -49,17 +60,18 @@ function App() {
 
     const fetchExtraData = async () => {
       try {
-        const [usersRes, componentsRes] = await Promise.all([
-          axios.get(`${ServerUrl}/api/user/all-users`, {
-            withCredentials: true
-          }),
-          axios.get(`${ServerUrl}/api/component/all-components`, {
-            withCredentials: true
-          })
-        ]);
-
-        dispatch(setAllUsers(usersRes.data));
+        const componentsRes = await axios.get(
+          `${ServerUrl}/api/component/all-components`,
+          { withCredentials: true }
+        );
         dispatch(setAllComponents(componentsRes.data));
+
+        if (userData.role === "admin") {
+          const usersRes = await axios.get(`${ServerUrl}/api/user/all-users`, {
+            withCredentials: true
+          });
+          dispatch(setAllUsers(usersRes.data));
+        }
 
       } catch (error) {
         console.error("Extra API Error:", error);
@@ -81,11 +93,27 @@ function App() {
 
       <Routes>
         <Route path="/" element={<Home />} />
-        <Route path="/admin" element={<AdminDashboard />} />
-        <Route path="/generate" element={<ComponentGenerator />} />
-        <Route path="/pricing" element={<PricingPage />} />
+        <Route path="/admin" element={
+          <ProtectedRoute user={userData} authChecked={authChecked} adminOnly>
+            <AdminDashboard />
+          </ProtectedRoute>
+        } />
+        <Route path="/generate" element={
+          <ProtectedRoute user={userData} authChecked={authChecked}>
+            <ComponentGenerator />
+          </ProtectedRoute>
+        } />
+        <Route path="/pricing" element={
+          <ProtectedRoute user={userData} authChecked={authChecked}>
+            <PricingPage />
+          </ProtectedRoute>
+        } />
         <Route path="/component" element={<ComponentsPage />} />
-        <Route path="/my-components" element={<MyComponentsPage />} />
+        <Route path="/my-components" element={
+          <ProtectedRoute user={userData} authChecked={authChecked}>
+            <MyComponentsPage />
+          </ProtectedRoute>
+        } />
       </Routes>
     </>
   );

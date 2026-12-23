@@ -16,6 +16,11 @@ export const getCurrentUser = async (req,res) => {
 
 export const getAllUsers = async (req, res) => {
   try {
+    const requester = await User.findById(req.userId);
+    if (!requester || requester.role !== "admin") {
+      return res.status(403).json({ message: "Admin access is required." });
+    }
+
     const users = await User.find().sort({ createdAt: -1 });
 
     res.json(users);

@@ -45,7 +45,7 @@ export default function Home() {
     if (userData?.role === "admin") {
       navigate("/admin");
     }
-  }, [userData]);
+  }, [userData, navigate]);
 
   // Profile popup bahar click karne pe band ho
   useEffect(() => {
@@ -74,7 +74,7 @@ export default function Home() {
 
   const handleLogout = async () => {
     try {
-      await axios.get(ServerUrl + "/api/auth/logout", { withCredentials: true });
+      await axios.post(ServerUrl + "/api/auth/logout", {}, { withCredentials: true });
       dispatch(setUserData(null));
       dispatch(setAllComponents(null))
       dispatch(setAllUsers(null))

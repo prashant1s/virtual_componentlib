@@ -407,7 +407,7 @@ export default function AdminDashboard() {
 
   const handleLogout = async () => {
     try {
-      await axios.get(`${ServerUrl}/api/auth/logout`, { withCredentials: true });
+      await axios.post(`${ServerUrl}/api/auth/logout`, {}, { withCredentials: true });
       dispatch(setUserData(null));
       navigate("/");
     } catch (e) {
@@ -421,7 +421,7 @@ export default function AdminDashboard() {
   ];
 
   // ── Sidebar content (shared between mobile drawer & desktop) ──
-  const SidebarContent = () => (
+  const renderSidebarContent = () => (
     <>
       {/* Logo */}
       <div className="flex items-center gap-2.5 px-5 py-5 border-b border-white/[0.05]">
@@ -487,7 +487,7 @@ export default function AdminDashboard() {
 
       {/* ── DESKTOP SIDEBAR (md+) ── */}
       <aside className="hidden md:flex flex-col w-60 min-h-screen bg-[#040e11] border-r border-white/[0.06] fixed top-0 left-0 z-20">
-        <SidebarContent />
+        {renderSidebarContent()}
       </aside>
 
       {/* ── MOBILE SIDEBAR OVERLAY ── */}
@@ -514,7 +514,7 @@ export default function AdminDashboard() {
               transition={{ type: "spring", damping: 28, stiffness: 300 }}
               className="fixed top-0 left-0 z-40 flex flex-col w-64 min-h-screen bg-[#040e11] border-r border-white/[0.06] md:hidden"
             >
-              <SidebarContent />
+              {renderSidebarContent()}
             </motion.aside>
           </>
         )}

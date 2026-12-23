@@ -9,7 +9,15 @@ const userSchema = new mongoose.Schema(
     email: {
       type: String,
       required: true,
-      unique: true
+      unique: true,
+      lowercase: true,
+      trim: true
+    },
+    firebaseUid: {
+      type: String,
+      unique: true,
+      sparse: true,
+      select: false
     },
     role: {
       type: String,
@@ -19,7 +27,11 @@ const userSchema = new mongoose.Schema(
     aiCredits: {
       type: Number,
       default: 150
-
+    },
+    creditedPayments: {
+      type: [mongoose.Schema.Types.ObjectId],
+      default: [],
+      select: false
     }
   },
   { timestamps: true }

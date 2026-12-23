@@ -5,8 +5,8 @@ import { googleSignup, logOut } from "../controllers/auth.controller.js"
 
 const authRouter = express.Router()
 
-authRouter.post("/googlesignup",googleSignup)
+authRouter.post("/googlesignup", googleSignup)
 
-authRouter.get("/logout",logOut)
+authRouter.post("/logout", logOut)
 
 export default authRouter

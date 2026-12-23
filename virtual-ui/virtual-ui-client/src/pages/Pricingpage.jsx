@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { motion } from "motion/react";
 import { FiZap, FiCheck, FiLock, FiArrowLeft } from "react-icons/fi";
 import { useNavigate } from "react-router-dom";
@@ -8,6 +9,7 @@ import { useDispatch } from "react-redux";
 
 const plans = [
   {
+    id: "free",
     name: "Free",
     amount: null,
     aiCredits: 150,
@@ -24,6 +26,7 @@ const plans = [
     highlight: false,
   },
   {
+    id: "pro_200",
     name: "Pro",
     amount: 99,
     aiCredits: 200,
@@ -44,50 +47,65 @@ const plans = [
 export default function PricingPage() {
   const navigate = useNavigate();
   const dispatch = useDispatch()
+  const [loadingPlan, setLoadingPlan] = useState(null);
+  const [paymentError, setPaymentError] = useState("");
 
   
   const handlePayment = async (plan) => {
+    if (plan.disabled || loadingPlan) return;
+
     try {
+      setLoadingPlan(plan.id);
+      setPaymentError("");
       
 
-      const amount =  plan.amount
-     
-
       const result = await axios.post(ServerUrl + "/api/payment/order" , {
-        amount: amount,
-        aiCredits: plan.aiCredits,
+        planId: plan.id,
       },{withCredentials:true})
+
+      if (!window.Razorpay) {
+        throw new Error("Razorpay Checkout could not be loaded. Check your connection and try again.");
+      }
       
 
       const options = {
-      key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+      key: result.data.keyId,
       amount: result.data.amount,
-      currency: "INR",
+      currency: result.data.currency,
       name: "Virtual.AI",
-      description: `${plan.name} - ${plan.credits} Credits`,
+      description: `${result.data.plan.name} - ${result.data.plan.aiCredits} Credits`,
       order_id: result.data.id,
 
       handler:async function (response) {
-        const verifypay = await axios.post(ServerUrl + "/api/payment/verify" ,response , {withCredentials:true})
-        dispatch(setUserData(verifypay.data.user))
+        try {
+          const verifiedPayment = await axios.post(ServerUrl + "/api/payment/verify" ,response , {withCredentials:true})
+          dispatch(setUserData(verifiedPayment.data.user))
 
-          alert("Payment Successful 🎉 AICredits Added!");
           navigate("/generate")
-
+        } catch (error) {
+          setPaymentError(error.response?.data?.message || "Payment verification failed. No credits were added.");
+        } finally {
+          setLoadingPlan(null);
+        }
       },
       theme:{
         color: "#34079C",
+      },
+      modal: {
+        ondismiss: () => setLoadingPlan(null),
       },
 
       }
 
       const rzp = new window.Razorpay(options)
+      rzp.on("payment.failed", (response) => {
+        setPaymentError(response.error?.description || "Payment failed. Please try again.");
+        setLoadingPlan(null);
+      });
       rzp.open()
-
-      setLoadingPlan(null);
     } catch (error) {
-     console.log(error)
-     
+      setPaymentError(error.response?.data?.message || error.message || "Could not start payment.");
+      setLoadingPlan(null);
     }
   }
 
@@ -235,10 +253,10 @@ export default function PricingPage() {
               {/* CTA */}
               <button
                 onClick={()=>handlePayment(plan)}
-                disabled={plan.disabled}
+                disabled={plan.disabled || loadingPlan === plan.id}
                 className="w-full py-3 rounded-xl text-sm font-semibold transition-all"
                 style={{
-                  cursor: plan.disabled ? "not-allowed" : "pointer",
+                  cursor: plan.disabled || loadingPlan === plan.id ? "not-allowed" : "pointer",
                   background: plan.disabled
                     ? "rgba(255,255,255,0.04)"
                     : "linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)",
@@ -251,11 +269,17 @@ export default function PricingPage() {
                   <span className="flex items-center justify-center gap-2">
                     <FiCheck size={14} /> {plan.cta}
                   </span>
-                ) : plan.cta}
+                ) : loadingPlan === plan.id ? "Opening checkout..." : plan.cta}
               </button>
             </motion.div>
           ))}
         </div>
+
+        {paymentError && (
+          <p className="text-center text-red-300 text-sm mt-6" role="alert">
+            {paymentError}
+          </p>
+        )}
 
         {/* Footer note */}
         <motion.p

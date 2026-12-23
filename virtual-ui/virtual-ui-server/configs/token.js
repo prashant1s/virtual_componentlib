@@ -1,10 +1,12 @@
 import jwt from "jsonwebtoken"
+import { env } from "./env.js"
 export const genToken= async(userId)=>{
 try {
-   let token= jwt.sign({userId} , process.env.JWT_SECRET , {expiresIn:"7d"})
+   let token= jwt.sign({userId} , env.jwtSecret , {expiresIn:"7d"})
    return token
 } catch (error) {
-    console.log("token error")
+    console.error("Token generation error", error)
+    throw error
 }
 
 

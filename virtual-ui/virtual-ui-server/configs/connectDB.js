@@ -1,11 +1,10 @@
 import mongoose from "mongoose";
+import { env } from "./env.js";
 
 const connectDB = async () => {
-    try {
-        await mongoose.connect(process.env.MONGODB_URL)
-        console.log("DB connected")
-    } catch (error) {
-        console.log("DB error" ,error)
-    }
+  await mongoose.connect(env.mongoUrl, {
+    serverSelectionTimeoutMS: 10_000,
+  });
+  console.log("Database connected");
 }
 export default connectDB

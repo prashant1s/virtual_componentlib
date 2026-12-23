@@ -1,10 +1,10 @@
 import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "motion/react";
 import { FcGoogle } from "react-icons/fc";
 import { HiSparkles } from "react-icons/hi2";
 import { TbCopy, TbSettings, TbDownload, TbLogin2, TbX } from "react-icons/tb";
 import { SiValorant } from "react-icons/si";
-import { auth, provider } from "../utils/firebase";
+import { auth, firebaseConfigured, provider } from "../utils/firebase";
 import { signInWithPopup } from "firebase/auth";
 import axios from "axios"
 import { ServerUrl } from "../App";
@@ -21,6 +21,8 @@ const steps = [
 
 function Auth({ onClose }) {
   const [active, setActive] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [authError, setAuthError] = useState("");
   const dispatch = useDispatch()
 
   useEffect(() => {
@@ -30,20 +32,32 @@ function Auth({ onClose }) {
 
 
    const handleGoogleLogin = async () => {
+     if (!firebaseConfigured) {
+       setAuthError("Google sign-in is not configured. Add VITE_FIREBASE_API_KEY to the client environment.");
+       return;
+     }
+
      try {
+        setSubmitting(true);
+        setAuthError("");
         const response = await signInWithPopup(auth , provider)
-        let User = response.user
-        let name = User.displayName
-        let email = User.email
-        const result = await axios.post(ServerUrl+ "/api/auth/googlesignup" , {name , email}, {withCredentials:true})
+        const idToken = await response.user.getIdToken(true)
+        const result = await axios.post(
+          ServerUrl + "/api/auth/googlesignup",
+          { idToken },
+          { withCredentials: true },
+        )
         dispatch(setUserData(result.data))
         onClose()
-      
-        
-        
     } catch (error) {
-dispatch(setUserData(null))
-        console.log(error)
+        dispatch(setUserData(null))
+        setAuthError(
+          error.response?.data?.message ||
+          error.message ||
+          "Google sign-in failed. Please try again."
+        )
+    } finally {
+        setSubmitting(false)
     }
   
     
@@ -146,11 +160,18 @@ dispatch(setUserData(null))
             {/* Google button */}
             <motion.button
             onClick={handleGoogleLogin}
+              disabled={submitting}
               whileHover={{ y: -2, scale: 1.02 }} whileTap={{ scale: 0.98 }}
-              className="w-full flex items-center justify-center gap-2.5 py-3.5 rounded-xl bg-white text-[#0a1a1d] font-semibold text-sm cursor-pointer border-none shadow-[0_4px_20px_rgba(0,0,0,0.3)] hover:shadow-[0_12px_40px_rgba(59,232,255,0.2)] transition-shadow"
+              className="w-full flex items-center justify-center gap-2.5 py-3.5 rounded-xl bg-white text-[#0a1a1d] font-semibold text-sm cursor-pointer border-none shadow-[0_4px_20px_rgba(0,0,0,0.3)] hover:shadow-[0_12px_40px_rgba(59,232,255,0.2)] transition-shadow disabled:opacity-60 disabled:cursor-wait"
             >
-              <FcGoogle size={19} /> Continue with Google
+              <FcGoogle size={19} /> {submitting ? "Signing in..." : "Continue with Google"}
             </motion.button>
+
+            {authError && (
+              <p className="mt-3 text-[11px] leading-relaxed text-red-300" role="alert">
+                {authError}
+              </p>
+            )}
 
             <p className="text-[11px] text-[#64919b]/45 mt-4 sm:mt-5">
               No account needed for npm.{" "}

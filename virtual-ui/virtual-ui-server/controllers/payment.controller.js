@@ -1,88 +1,139 @@
-import crypto from "crypto"
-import razorpay from "../utils/razorpay.js";
+import crypto from "crypto";
+import { env } from "../configs/env.js";
+import { getPaymentPlan } from "../configs/plans.js";
+import { getRazorpay } from "../utils/razorpay.js";
 import Payment from "../models/payment.model.js";
 import User from "../models/user.model.js";
 
-export const createOrder = async (req,res) => {
-    try {
-        const {amount, aiCredits} = req.body;
-          if (!amount || !aiCredits) {
-      return res.status(400).json({ message: "Invalid plan data" });
+const hasValidSignature = (orderId, paymentId, signature) => {
+  if (![orderId, paymentId, signature].every((value) => typeof value === "string")) {
+    return false;
+  }
+
+  const expected = crypto
+    .createHmac("sha256", env.razorpayKeySecret)
+    .update(`${orderId}|${paymentId}`)
+    .digest();
+  const received = Buffer.from(signature, "hex");
+
+  return received.length === expected.length && crypto.timingSafeEqual(received, expected);
+};
+export const createOrder = async (req, res) => {
+  try {
+    const plan = getPaymentPlan(req.body?.planId);
+    if (!plan) {
+      return res.status(400).json({ message: "Invalid payment plan." });
     }
 
-     const options = {
-      amount: amount * 100, // convert to paise
-      currency: "INR",
-      receipt: `receipt_${Date.now()}`,
-    };
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found." });
+    }
 
-    const order = await razorpay.orders.create(options)
+    const razorpay = getRazorpay();
+    const order = await razorpay.orders.create({
+      amount: plan.amount * 100,
+      currency: plan.currency,
+      receipt: `vu_${Date.now()}_${String(req.userId).slice(-6)}`,
+      notes: { planId: plan.id, userId: String(req.userId) },
+    });
 
-     await Payment.create({
+    await Payment.create({
       userId: req.userId,
-      amount,
-      aiCredits,
+      planId: plan.id,
+      amount: plan.amount,
+      currency: plan.currency,
+      aiCredits: plan.aiCredits,
       razorpayOrderId: order.id,
       status: "created",
     });
 
-    return res.json(order);
+    return res.json({
+      id: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      keyId: env.razorpayKeyId,
+      plan: {
+        id: plan.id,
+        name: plan.name,
+        aiCredits: plan.aiCredits,
+      },
+    });
+  } catch (error) {
+    console.error("Create payment order error:", error);
+    return res.status(error.statusCode || 502).json({
+      message: error.statusCode
+        ? error.message
+        : "The payment order could not be created.",
+    });
+  }
+};
+export const verifyPayment = async (req, res) => {
+  try {
+    const {
+      razorpay_order_id: orderId,
+      razorpay_payment_id: paymentId,
+      razorpay_signature: signature,
+    } = req.body || {};
 
-    
-    } catch (error) {
-      console.log(error)
-         return res.status(500).json({message:`failed to create Razorpay order ${error}`})
-         
+    if (!hasValidSignature(orderId, paymentId, signature)) {
+      return res.status(400).json({ message: "Invalid payment signature." });
     }
-}
 
-
-export const verifyPayment = async (req,res) => {
-    try {
-        const {razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature} = req.body
-
-      const body = razorpay_order_id + "|" + razorpay_payment_id;
-
-    const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-      .update(body)
-      .digest("hex");
-
-    if (expectedSignature !== razorpay_signature) {
-      return res.status(400).json({ message: "Invalid payment signature" });
-    }
-
-     const payment = await Payment.findOne({
-      razorpayOrderId: razorpay_order_id,
+    const payment = await Payment.findOne({
+      razorpayOrderId: orderId,
+      userId: req.userId,
     });
 
     if (!payment) {
-      return res.status(404).json({ message: "Payment not found" });
+      return res.status(404).json({ message: "Payment order not found." });
     }
 
     if (payment.status === "paid") {
-      return res.json({ message: "Already processed" });
+      const user = await User.findById(req.userId);
+      return res.json({ success: true, message: "Payment already processed.", user });
     }
 
-    // Update payment record
+    const razorpayPayment = await getRazorpay().payments.fetch(paymentId);
+    const expectedAmount = payment.amount * 100;
+
+    if (
+      razorpayPayment.order_id !== orderId ||
+      razorpayPayment.amount !== expectedAmount ||
+      razorpayPayment.currency !== payment.currency ||
+      razorpayPayment.status !== "captured"
+    ) {
+      return res.status(409).json({
+        message: "Payment has not been captured with the expected amount.",
+      });
+    }
+
+    // The payment id stored on the user makes the credit grant idempotent even
+    // when the verification endpoint is called concurrently or retried.
+    await User.updateOne(
+      { _id: req.userId, creditedPayments: { $ne: payment._id } },
+      {
+        $inc: { aiCredits: payment.aiCredits },
+        $push: { creditedPayments: payment._id },
+      },
+    );
+
     payment.status = "paid";
-    payment.razorpayPaymentId = razorpay_payment_id;
+    payment.razorpayPaymentId = paymentId;
     await payment.save();
 
-    // Add credits to user
-    const updatedUser = await User.findByIdAndUpdate(payment.userId, {
-      $inc: { aiCredits: payment.aiCredits }
-    },{new:true});
-
-    res.json({
+    const user = await User.findById(req.userId);
+    return res.json({
       success: true,
-      message: "Payment verified and credits added",
-      user: updatedUser,
+      message: "Payment verified and credits added.",
+      user,
     });
-
-    } catch (error) {
-         return res.status(500).json({message:`failed to verify Razorpay payment ${error}`})
-    }
-}
+  } catch (error) {
+    console.error("Verify payment error:", error);
+    return res.status(error.statusCode || 502).json({
+      message: error.statusCode
+        ? error.message
+        : "The payment could not be verified.",
+    });
+  }
+};

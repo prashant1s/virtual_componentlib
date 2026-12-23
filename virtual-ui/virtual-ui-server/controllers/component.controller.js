@@ -9,11 +9,19 @@ import Component from "../models/components.model.js";
 
 
 export const generateComponent = async (req,res)=>{
+ let creditReserved = false;
+ const creditCost = 50;
  try{
 
   const { prompt } = req.body
 
-  const user = await User.findById(req.userId)
+  if (typeof prompt !== "string" || prompt.trim().length < 3 || prompt.length > 2000) {
+   return res.status(400).json({
+    message:"Prompt must be between 3 and 2000 characters."
+   })
+  }
+
+  let user = await User.findById(req.userId)
 
   if(!user){
    return res.status(404).json({
@@ -22,15 +30,18 @@ export const generateComponent = async (req,res)=>{
   }
 
   if(user.role === "user"){
+   user = await User.findOneAndUpdate(
+    { _id: req.userId, aiCredits: { $gte: creditCost } },
+    { $inc: { aiCredits: -creditCost } },
+    { new: true }
+   )
 
-   if(user.aiCredits < 50){
+   if(!user){
     return res.status(400).json({
      message:"Not enough AI credits"
     })
    }
-
-   user.aiCredits -= 50
-   await user.save()
+   creditReserved = true
   }
 
   const messages = [
@@ -115,19 +126,32 @@ OUTPUT FORMAT:
   } catch (error) {
 
     console.log("AI RESPONSE:", aiResponse)
+    throw new Error("AI returned invalid component data.")
 
-    return res.status(500).json({
-      message:"AI returned invalid JSON"
-    })
+  }
 
+  if (
+   !parsed ||
+   typeof parsed.name !== "string" ||
+   !/^[A-Z][A-Za-z0-9]{1,49}$/.test(parsed.name) ||
+   typeof parsed.code !== "string" ||
+   parsed.code.length < 20 ||
+   parsed.code.length > 100000 ||
+   !Array.isArray(parsed.props)
+  ) {
+   throw new Error("AI returned an invalid component shape.")
   }
 
   res.json({parsed, remainingCredits:
         user.role === "user" ? user.aiCredits : null,})
 
  }catch(err){
-  console.log(err)
-  res.status(500).json({message:err.message})
+  if (creditReserved) {
+   await User.findByIdAndUpdate(req.userId, { $inc: { aiCredits: creditCost } })
+    .catch((refundError) => console.error("Credit refund failed:", refundError))
+  }
+  console.error("Generate component error:", err)
+  res.status(err.statusCode || 502).json({message:err.message})
  }
 }
 
@@ -307,7 +331,16 @@ export const publishComponent = async (req, res) => {
 
 export const getAllComponents = async (req, res) => {
   try {
-    const components = await Component.find()
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const filter = user.role === "admin"
+      ? {}
+      : { $or: [{ visibility: "public" }, { owner: req.userId }] };
+
+    const components = await Component.find(filter)
       .populate("owner", "name email")
       .sort({ createdAt: -1 });
 

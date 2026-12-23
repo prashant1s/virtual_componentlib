@@ -1,10 +1,21 @@
-import dotenv from "dotenv"
-dotenv.config()
 import Razorpay from "razorpay"
+import { env } from "../configs/env.js"
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET,
-});
+let razorpay;
 
-export default razorpay
+export const getRazorpay = () => {
+  if (!env.razorpayKeyId || !env.razorpayKeySecret) {
+    const error = new Error("Payments are not configured on the server.");
+    error.statusCode = 503;
+    throw error;
+  }
+
+  if (!razorpay) {
+    razorpay = new Razorpay({
+      key_id: env.razorpayKeyId,
+      key_secret: env.razorpayKeySecret,
+    });
+  }
+
+  return razorpay;
+};
